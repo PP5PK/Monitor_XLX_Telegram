@@ -6,11 +6,16 @@ A small daemon that reads the live JSON feed of [xlxd](https://github.com/LX3JL/
 and posts the reflector activity to a Telegram chat:
 
 - **Live panel**: one message, edited in place, with the reflector state, the nodes
-  connected to each module (with their protocol) and the last heard stations.
+  connected to each module (with their protocol), the last heard stations and a
+  "Recent activity" log of the latest transmissions and link changes.
 - **One message per transmission**: callsign, duration, the node or link it came
   through, the reflector module and the protocol.
 - **Link changes**: connections, disconnections, module changes and DPlus nodes whose
   module becomes known.
+
+The transmission and link messages can be sent to another chat, or to another topic of a
+forum group, so the panel is not pushed out of sight
+(see [Keeping the panel on screen](#keeping-the-panel-on-screen)).
 
 Only the Python standard library is used.
 
@@ -102,7 +107,11 @@ All settings are environment variables (see `xlx_json_bot.env.example`).
 | --- | --- | --- |
 | `XLX_JSON_KEY` | | **Required.** Same value as `APIKEY` in `xlxd.ini` |
 | `TG_TOKEN` | | **Required.** Bot token |
-| `TG_CHAT_ID` | | **Required.** Chat, group or channel id |
+| `TG_CHAT_ID` | | **Required.** Chat, group or channel id where the panel is posted |
+| `TG_EVENTS_CHAT_ID` | `TG_CHAT_ID` | Chat for the transmission and link messages |
+| `TG_PANEL_THREAD_ID` | | Topic of a forum group for the panel |
+| `TG_EVENTS_THREAD_ID` | | Topic of a forum group for the events |
+| `XLX_ACTIVITY_LINES` | `10` | Lines of the "Recent activity" block (`0` hides it) |
 | `XLX_JSON_HOST` | `127.0.0.1` | Address of the JSON feed |
 | `XLX_JSON_PORT` | `10001` | Port of the JSON feed |
 | `XLX_XML_PATH` | `/var/log/xlxd.xml` | XML status file written by xlxd |
@@ -115,6 +124,30 @@ All settings are environment variables (see `xlx_json_bot.env.example`).
 | `XLX_NOTIFY_TX` | `1` | One message per finished transmission |
 | `XLX_NOTIFY_LINKS` | `1` | Messages for link changes |
 | `XLX_TG_SILENT` | `1` | Send messages without notification sound |
+
+## Keeping the panel on screen
+
+Telegram never moves a message, so every event posted below the panel pushes it further
+up. There are two ways to avoid that. The panel also has its own "Recent activity" block,
+so it stays useful even when the event messages are somewhere else.
+
+**Two chats.** Create a second group or channel, add the bot and set `TG_EVENTS_CHAT_ID`
+to its id. The panel stays alone in the first one.
+
+**Two topics in one group.** Topics only exist in groups (not in channels):
+
+1. In the group, open the group info, tap Edit and turn on **Topics**.
+2. Create two topics, for example "Panel" and "Activity". Make the bot an admin of the group.
+3. Get the id of each topic: long-press the topic (or a message in it), choose *Copy Link*
+   and look at the link, `https://t.me/c/1234567890/5`. The last number is the topic id
+   (the *General* topic is always `1`).
+4. Set the same `TG_CHAT_ID` for both, `TG_PANEL_THREAD_ID` and `TG_EVENTS_THREAD_ID` to
+   the two topic ids, and restart the service.
+
+The chat id of a supergroup is `-100` followed by the number in the link
+(`1234567890` becomes `-1001234567890`). The panel message that was already posted before the
+change is not moved or deleted: the bot creates a new one in the new place, and you can delete
+the old one by hand.
 
 ## Example panel
 
@@ -130,6 +163,13 @@ Module D (3): M7XNM B (DCS), PU2OIE B (DCS), XLXBRA (link)
 Last heard
 11:44:28 PP5PK via PP5PK B → D
 11:44:22 PP5PK via XLXBRA (PP5PK A) → D
+
+Recent activity
+11:44:41 🔗 M7XNM B connected to module D (DCS)
+11:44:38 ℹ️ PY2DES B identified on module A
+11:44:33 🔀 PP5PK B moved from module D to A
+11:44:28 🎙 PP5PK · 2 s via PP5PK B → module D · DCS
+11:44:22 🎙 PP5PK · 2 s via XLXBRA (PP5PK A) → module D
 ```
 
 ## Troubleshooting

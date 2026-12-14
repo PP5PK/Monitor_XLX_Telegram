@@ -10,9 +10,11 @@ Data sources
     through a peer) and the protocol of each node.
 
 What it posts to Telegram
-  * One live panel message that is edited in place (state, nodes per module,
-    last heard).
-  * One message per finished transmission and per link change.
+  * One live panel message that is edited in place (state, stations per
+    module, last heard and a "Recent activity" block).
+  * One message per finished transmission and per link change. These can go
+    to a different chat, or to a different topic of a forum group, so the
+    panel stays on screen (see TG_EVENTS_CHAT_ID and the *_THREAD_ID settings).
 
 Configuration is read from environment variables, see Config.from_env().
 Only the Python standard library is used.
@@ -104,6 +106,10 @@ class Config:
     xml_path: str
     token: str
     chat_id: str
+    panel_thread: Optional[int]
+    events_chat_id: str
+    events_thread: Optional[int]
+    activity_lines: int
     state_file: str
     min_tx: float
     panel_interval: float
@@ -126,6 +132,10 @@ class Config:
                 return default
             return value.strip().lower() in ("1", "true", "yes", "on")
 
+        def opt_int(name):
+            value = get(name)
+            return int(value) if value else None
+
         cfg = Config(
             host=get("XLX_JSON_HOST", "127.0.0.1"),
             port=int(get("XLX_JSON_PORT", "10001")),
@@ -133,6 +143,11 @@ class Config:
             xml_path=get("XLX_XML_PATH", "/var/log/xlxd.xml"),
             token=get("TG_TOKEN"),
             chat_id=get("TG_CHAT_ID"),
+            panel_thread=opt_int("TG_PANEL_THREAD_ID"),
+            # Events go to the panel chat unless another one is configured
+            events_chat_id=get("TG_EVENTS_CHAT_ID") or get("TG_CHAT_ID"),
+            events_thread=opt_int("TG_EVENTS_THREAD_ID"),
+            activity_lines=int(get("XLX_ACTIVITY_LINES", "10")),
             state_file=get("XLX_BOT_STATE",
                            "/var/lib/xlx_json_bot/state.json"),
             min_tx=float(get("XLX_MIN_TX_SECONDS", "1")),
@@ -179,7 +194,11 @@ class TelegramSink:
 
     def __init__(self, cfg: Config):
         self.token = cfg.token
+        # The panel and the events can live in different chats or topics
         self.chat_id = cfg.chat_id
+        self.panel_thread = cfg.panel_thread
+        self.events_chat = cfg.events_chat_id
+        self.events_thread = cfg.events_thread
         self.silent = cfg.silent
         self.panel_interval = cfg.panel_interval
         self.state_file = cfg.state_file
@@ -214,7 +233,8 @@ class TelegramSink:
         try:
             with open(self.state_file, "r", encoding="utf-8") as fh:
                 data = json.load(fh)
-            if str(data.get("chat_id")) == str(self.chat_id):
+            if (str(data.get("chat_id")) == str(self.chat_id) and
+                    data.get("thread_id") == self.panel_thread):
                 return int(data["message_id"])
         except (OSError, ValueError, KeyError, TypeError):
             pass
@@ -225,6 +245,7 @@ class TelegramSink:
             os.makedirs(os.path.dirname(self.state_file), exist_ok=True)
             with open(self.state_file, "w", encoding="utf-8") as fh:
                 json.dump({"chat_id": str(self.chat_id),
+                           "thread_id": self.panel_thread,
                            "message_id": self.message_id}, fh)
         except OSError as exc:
             log.warning("Cannot save state file: %s", exc)
@@ -251,14 +272,18 @@ class TelegramSink:
             log.warning("Telegram %s failed: %s", method, type(exc).__name__)
             return None
 
-    def _base(self) -> dict:
-        return {"chat_id": self.chat_id, "parse_mode": "HTML",
+    @staticmethod
+    def _base(chat_id: str) -> dict:
+        return {"chat_id": chat_id, "parse_mode": "HTML",
                 "disable_web_page_preview": True}
 
-    def _send_text(self, text: str) -> Optional[dict]:
-        payload = self._base()
+    def _send_text(self, text: str, chat_id: str,
+                   thread_id: Optional[int] = None) -> Optional[dict]:
+        payload = self._base(chat_id)
         payload["text"] = text
         payload["disable_notification"] = self.silent
+        if thread_id is not None:
+            payload["message_thread_id"] = thread_id
         for _ in range(3):
             res = self._call("sendMessage", payload)
             if res and res.get("ok"):
@@ -274,7 +299,7 @@ class TelegramSink:
 
     def _push_panel(self, text: str) -> None:
         if self.message_id is not None:
-            payload = self._base()
+            payload = self._base(self.chat_id)
             payload["message_id"] = self.message_id
             payload["text"] = text
             res = self._call("editMessageText", payload)
@@ -294,7 +319,7 @@ class TelegramSink:
             else:
                 log.warning("editMessageText failed: %s", desc or "no response")
                 return
-        res = self._send_text(text)
+        res = self._send_text(text, self.chat_id, self.panel_thread)
         if res and res.get("ok"):
             self.message_id = res["result"]["message_id"]
             self.sent_panel = text
@@ -308,7 +333,7 @@ class TelegramSink:
             except queue.Empty:
                 text = None
             if text is not None:
-                self._send_text(text)
+                self._send_text(text, self.events_chat, self.events_thread)
                 time.sleep(1.1)
             with self.lock:
                 panel = self.panel_text
@@ -359,6 +384,8 @@ class Monitor:
         self.active: Dict[str, Tx] = {}
         self.pending_removals: List[dict] = []
         self.deferred: List[Event] = []
+        # Newest first: (epoch time, one-line HTML text)
+        self.activity: List[tuple] = []
 
         self.xml_mtime: Optional[float] = None
         self.xml_nodes: Dict[tuple, dict] = {}
@@ -471,7 +498,7 @@ class Monitor:
             return
         tx.duration = time.monotonic() - tx.started
         self.try_resolve(tx)
-        if self.cfg.notify_tx and tx.duration >= self.cfg.min_tx:
+        if tx.duration >= self.cfg.min_tx:
             self.add_deferred("tx", {"tx": tx})
 
     # ---- nodes / link changes ------------------------------------------
@@ -756,6 +783,14 @@ class Monitor:
                 lines.append("{} {} {}".format(
                     short_time(s["time"]), esc(s["callsign"]),
                     esc(self.route(s["node"], s["module"]))))
+
+        if self.activity:
+            lines.append("")
+            lines.append("<b>Recent activity</b>")
+            limit = 5 if compact else len(self.activity)
+            for when, text in self.activity[:limit]:
+                lines.append("{} {}".format(
+                    time.strftime("%H:%M:%S", time.localtime(when)), text))
         return "\n".join(lines)
 
     def update_panel(self) -> None:
@@ -763,7 +798,9 @@ class Monitor:
             return
         body = self.render_panel_body()
         if len(body) > TG_MAX_CHARS:
+            # Cut at a line end so an HTML tag is never split in half
             body = self.render_panel_body(compact=True)[:TG_MAX_CHARS]
+            body = body.rsplit("\n", 1)[0]
         if body != self.last_body:
             self.last_body = body
             header = "<b>\U0001F4E1 {}</b> \u00b7 {}".format(
@@ -778,13 +815,25 @@ class Monitor:
         self.deferred.append(Event(
             kind, data, time.time(), time.monotonic() + self.cfg.xml_wait))
 
+    def publish(self, text: str, notify: bool, when: float) -> None:
+        """Adds an event to the panel's recent activity and, when enabled,
+        posts it as a message (to the events chat or topic)."""
+        limit = self.cfg.activity_lines
+        if limit > 0:
+            self.activity.append((when, text.replace("\n", " ")))
+            self.activity.sort(key=lambda a: a[0], reverse=True)
+            del self.activity[limit:]
+        if notify:
+            self.sink.send_event(text)
+
     def release(self, ev: Event) -> None:
         if ev.kind == "tx":
             tx = ev.data["tx"]
             self.try_resolve(tx)
-            self.sink.send_event(self.render_tx(tx))
-        elif self.cfg.notify_links:
-            self.sink.send_event(self.render_link(ev.kind, ev.data))
+            self.publish(self.render_tx(tx), self.cfg.notify_tx, tx.ts)
+        else:
+            self.publish(self.render_link(ev.kind, ev.data),
+                         self.cfg.notify_links, ev.created_wall)
 
     def tick(self) -> None:
         now = time.monotonic()
@@ -800,8 +849,9 @@ class Monitor:
         for p in list(self.pending_removals):
             if now >= p["deadline"]:
                 self.pending_removals.remove(p)
-                if self.cfg.notify_links:
-                    self.sink.send_event(self.render_link("disconnect", p))
+                # The node left 3 s ago, that is how long it was held back
+                self.publish(self.render_link("disconnect", p),
+                             self.cfg.notify_links, time.time() - 3.0)
 
         self.update_panel()
 
