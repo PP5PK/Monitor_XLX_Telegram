@@ -111,7 +111,7 @@ All settings are environment variables (see `xlx_json_bot.env.example`).
 | `TG_EVENTS_CHAT_ID` | `TG_CHAT_ID` | Chat for the transmission and link messages |
 | `TG_PANEL_THREAD_ID` | | Topic of a forum group for the panel |
 | `TG_EVENTS_THREAD_ID` | | Topic of a forum group for the events |
-| `XLX_ACTIVITY_LINES` | `10` | Lines of the "Recent activity" block (`0` hides it) |
+| `XLX_ACTIVITY_LINES` | `5` | Lines of the "Recent activity" block (`0` hides it) |
 | `XLX_JSON_HOST` | `127.0.0.1` | Address of the JSON feed |
 | `XLX_JSON_PORT` | `10001` | Port of the JSON feed |
 | `XLX_XML_PATH` | `/var/log/xlxd.xml` | XML status file written by xlxd |

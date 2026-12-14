@@ -147,7 +147,7 @@ class Config:
             # Events go to the panel chat unless another one is configured
             events_chat_id=get("TG_EVENTS_CHAT_ID") or get("TG_CHAT_ID"),
             events_thread=opt_int("TG_EVENTS_THREAD_ID"),
-            activity_lines=int(get("XLX_ACTIVITY_LINES", "10")),
+            activity_lines=int(get("XLX_ACTIVITY_LINES", "5")),
             state_file=get("XLX_BOT_STATE",
                            "/var/lib/xlx_json_bot/state.json"),
             min_tx=float(get("XLX_MIN_TX_SECONDS", "1")),
@@ -282,7 +282,9 @@ class TelegramSink:
         payload = self._base(chat_id)
         payload["text"] = text
         payload["disable_notification"] = self.silent
-        if thread_id is not None:
+        # Telegram rejects message_thread_id=1: the General topic of a forum
+        # group is addressed by leaving the thread id out.
+        if thread_id is not None and thread_id != 1:
             payload["message_thread_id"] = thread_id
         for _ in range(3):
             res = self._call("sendMessage", payload)
@@ -292,7 +294,8 @@ class TelegramSink:
                 wait = res.get("parameters", {}).get("retry_after", 5)
                 time.sleep(float(wait) + 1)
                 continue
-            log.warning("sendMessage failed: %s",
+            log.warning("sendMessage failed (chat %s, thread %s): %s",
+                        chat_id, thread_id,
                         (res or {}).get("description", "no response"))
             time.sleep(2)
         return None
