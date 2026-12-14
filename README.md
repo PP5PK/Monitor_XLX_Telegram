@@ -12,7 +12,7 @@ and posts the reflector activity to a Telegram chat:
 - **Link changes**: connections, disconnections, module changes and DPlus nodes whose
   module becomes known.
 
-Only the Python standard library is used. Messages are written in Brazilian Portuguese.
+Only the Python standard library is used.
 
 ## How it works
 
@@ -34,7 +34,7 @@ Details worth knowing:
   The bot compares each list with the previous one. A disconnection is held for 3 s so a
   module change done as "disconnect + connect" is reported as a single move.
 - DPlus (REF) clients do not declare a module when they connect. They are listed under
-  "Módulo não definido" until their first transmission.
+  "Module not defined" until their first transmission.
 - `xlxd.xml` is not well-formed XML (several root elements, tag names with spaces), so it
   is parsed with regular expressions. IP addresses in it are never read into memory
   or published.
@@ -120,14 +120,14 @@ All settings are environment variables (see `xlx_json_bot.env.example`).
 
 ```
 📡 XLX300 · 11:44:42
-🟢 Em silêncio
-4 nós · 1 link
-Módulo A (3): PP5PK B (DCS), PY2DES B (DPlus), XLXBRA (link)
-Módulo B (1): XLXBRA (link)
-Módulo C (1): XLXBRA (link)
-Módulo D (3): M7XNM B (DCS), PU2OIE B (DCS), XLXBRA (link)
+🟢 Idle
+4 stations · 1 link
+Module A (3): PP5PK B (DCS), PY2DES B (DPlus), XLXBRA (link)
+Module B (1): XLXBRA (link)
+Module C (1): XLXBRA (link)
+Module D (3): M7XNM B (DCS), PU2OIE B (DCS), XLXBRA (link)
 
-Últimos
+Last heard
 11:44:28 PP5PK via PP5PK B → D
 11:44:22 PP5PK via XLXBRA (PP5PK A) → D
 ```
@@ -141,7 +141,7 @@ Módulo D (3): M7XNM B (DCS), PU2OIE B (DCS), XLXBRA (link)
 - **`URLError` warnings in the log**: the server could not reach `api.telegram.org`.
   The bot retries by itself; only three consecutive failures lose an event. The error
   reason is not logged on purpose, because the request URL contains the bot token.
-- **"módulo ?" on transmissions through a link**: the bot cannot read the XML file.
+- **"module ?" on transmissions through a link**: the bot cannot read the XML file.
   Check `XLX_XML_PATH` and the permissions of the file.
 
 ## License

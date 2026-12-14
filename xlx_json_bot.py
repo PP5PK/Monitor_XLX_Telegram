@@ -671,7 +671,7 @@ class Monitor:
 
     def tx_route(self, tx: Tx) -> str:
         text = self.route(tx.node, tx.node_module, tx.peer)
-        text += " \u2192 m\u00f3dulo {}".format(tx.module or "?")
+        text += " \u2192 module {}".format(tx.module or "?")
         if tx.proto:
             text += " \u00b7 " + tx.proto
         return text
@@ -686,35 +686,35 @@ class Monitor:
             proto = self.protocol_of(d["callsign"], d["module"])
             proto_txt = " ({})".format(esc(proto)) if proto else ""
             if d["linked"]:
-                return "\U0001F517 <b>{}</b> conectou ao m\u00f3dulo <b>{}</b>{}".format(
+                return "\U0001F517 <b>{}</b> connected to module <b>{}</b>{}".format(
                     label, esc(d["linked"]), proto_txt)
-            return ("\U0001F517 <b>{}</b> conectou{} \u00b7 "
-                    "m\u00f3dulo ainda n\u00e3o definido".format(label, proto_txt))
+            return ("\U0001F517 <b>{}</b> connected{} \u00b7 "
+                    "module not defined yet".format(label, proto_txt))
         if kind == "moved":
-            return ("\U0001F500 <b>{}</b> mudou do m\u00f3dulo {} para "
+            return ("\U0001F500 <b>{}</b> moved from module {} to "
                     "<b>{}</b>".format(label, esc(d["from"] or "?"),
                                        esc(d["to"] or "?")))
         if kind == "learned":
-            return ("\u2139\ufe0f <b>{}</b> identificado no m\u00f3dulo "
+            return ("\u2139\ufe0f <b>{}</b> identified on module "
                     "<b>{}</b>".format(label, esc(d["linked"])))
         # disconnect
-        where = " do m\u00f3dulo {}".format(esc(d["linked"])) if d["linked"] else ""
-        return "\u274C <b>{}</b> desconectou{}".format(label, where)
+        where = " from module {}".format(esc(d["linked"])) if d["linked"] else ""
+        return "\u274C <b>{}</b> disconnected{}".format(label, where)
 
     def render_panel_body(self, compact: bool = False) -> str:
         lines: List[str] = []
         if self.active:
             for tx in self.active.values():
-                lines.append("\U0001F534 <b>{}</b> no ar \u00b7 {}".format(
+                lines.append("\U0001F534 <b>{}</b> on air \u00b7 {}".format(
                     esc(tx.callsign), esc(self.tx_route(tx))))
         else:
-            lines.append("\U0001F7E2 Em sil\u00eancio")
+            lines.append("\U0001F7E2 Idle")
         peers = {n["callsign"] for n in self.nodes
                  if n["callsign"] in self.xml_peers}
         n_nodes = len([n for n in self.nodes
                        if n["callsign"] not in self.xml_peers])
         lines.append("{} \u00b7 {}".format(
-            plural(n_nodes, "n\u00f3", "n\u00f3s"),
+            plural(n_nodes, "station", "stations"),
             plural(len(peers), "link", "links")))
 
         groups: Dict[str, List[dict]] = {}
@@ -726,8 +726,8 @@ class Monitor:
             order.append("")
         for mod in order:
             members = groups[mod]
-            title = ("M\u00f3dulo {}".format(mod) if mod
-                     else "M\u00f3dulo n\u00e3o definido")
+            title = ("Module {}".format(mod) if mod
+                     else "Module not defined")
             if compact:
                 lines.append("<b>{}</b>: {}".format(esc(title), len(members)))
                 continue
@@ -742,7 +742,7 @@ class Monitor:
                 esc(title), len(members), ", ".join(sorted(labels))))
 
         lines.append("")
-        lines.append("<b>\u00daltimos</b>")
+        lines.append("<b>Last heard</b>")
         if self.xml_stations:
             for s in self.xml_stations[:5]:
                 lines.append("{} {} {} \u2192 {}".format(
