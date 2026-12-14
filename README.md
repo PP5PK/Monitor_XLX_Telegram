@@ -1,2 +1,149 @@
 # Monitor_XLX_Telegram
-Dashboard for XLX Reflector using a Telegram bot
+
+Dashboard for an XLX reflector using a Telegram bot.
+
+A small daemon that reads the live JSON feed of [xlxd](https://github.com/LX3JL/xlxd) 2.7.2+
+and posts the reflector activity to a Telegram chat:
+
+- **Live panel**: one message, edited in place, with the reflector state, the nodes
+  connected to each module (with their protocol) and the last heard stations.
+- **One message per transmission**: callsign, duration, the node or link it came
+  through, the reflector module and the protocol.
+- **Link changes**: connections, disconnections, module changes and DPlus nodes whose
+  module becomes known.
+
+Only the Python standard library is used. Messages are written in Brazilian Portuguese.
+
+## How it works
+
+xlxd 2.7.2 introduced an opt-in UDP JSON monitor feed (port 10001, API key,
+see [LX3JL/xlxd#281](https://github.com/LX3JL/xlxd/pull/281)). The bot combines two sources:
+
+| Source | Used for |
+| --- | --- |
+| UDP JSON feed | Real-time events (`onair` / `offair`), node list, last heard list |
+| XML status file (`/var/log/xlxd.xml`) | Reflector module of each transmission (including stations coming through a link), protocol of each node |
+
+The feed does not say on which module a station is talking, and the node list does not
+carry the protocol. The XML file has both, but xlxd rewrites it only every ~10 s, so the
+bot posts each event after the next XML rewrite (12 s at most).
+
+Details worth knowing:
+
+- The feed is silent on link changes: every change re-sends the whole `nodes` list.
+  The bot compares each list with the previous one. A disconnection is held for 3 s so a
+  module change done as "disconnect + connect" is reported as a single move.
+- DPlus (REF) clients do not declare a module when they connect. They are listed under
+  "Módulo não definido" until their first transmission.
+- `xlxd.xml` is not well-formed XML (several root elements, tag names with spaces), so it
+  is parsed with regular expressions. IP addresses in it are never read into memory
+  or published.
+- The first `hello` is followed by a `ping` every 30 s, and a new `hello` every 120 s to
+  recover from an xlxd restart.
+
+## Requirements
+
+- xlxd 2.7.2 or newer with the JSON feed enabled
+- Python 3.8+
+- A Telegram bot token ([@BotFather](https://t.me/BotFather)) and the id of the chat,
+  group or channel where it will post
+
+## Setup
+
+### 1. Enable the feed in xlxd
+
+Edit the `xlxd.ini` that the service really uses (check `ExecStart` in
+`systemctl cat xlxd`):
+
+```ini
+[JSON]
+ENABLE=1
+BIND_IP=127.0.0.1
+APIKEY=<32 to 256 printable characters, no spaces>
+```
+
+Generate a key with `openssl rand -hex 32` and restart xlxd. With the default `BIND_IP`
+the feed is only reachable from the same machine. The key and the feed are sent as plain
+text, so do not expose them on an untrusted network.
+
+### 2. Install the bot
+
+```bash
+mkdir -p /opt/xlx_json_bot
+cp xlx_json_bot.py /opt/xlx_json_bot/
+cp xlx_json_bot.env.example /etc/xlx_json_bot.env
+chmod 600 /etc/xlx_json_bot.env
+# edit /etc/xlx_json_bot.env: XLX_JSON_KEY, TG_TOKEN, TG_CHAT_ID
+```
+
+### 3. Try it without Telegram
+
+```bash
+set -a; . /etc/xlx_json_bot.env; set +a
+python3 /opt/xlx_json_bot/xlx_json_bot.py --dry-run
+```
+
+It prints the panel and the events to the console instead of sending them.
+
+### 4. Run it as a service
+
+```bash
+cp xlx_json_bot.service /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now xlx_json_bot
+journalctl -u xlx_json_bot -f
+```
+
+## Configuration
+
+All settings are environment variables (see `xlx_json_bot.env.example`).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `XLX_JSON_KEY` | | **Required.** Same value as `APIKEY` in `xlxd.ini` |
+| `TG_TOKEN` | | **Required.** Bot token |
+| `TG_CHAT_ID` | | **Required.** Chat, group or channel id |
+| `XLX_JSON_HOST` | `127.0.0.1` | Address of the JSON feed |
+| `XLX_JSON_PORT` | `10001` | Port of the JSON feed |
+| `XLX_XML_PATH` | `/var/log/xlxd.xml` | XML status file written by xlxd |
+| `XLX_BOT_STATE` | `/var/lib/xlx_json_bot/state.json` | Stores the id of the panel message |
+| `XLX_MIN_TX_SECONDS` | `1` | Ignore transmissions shorter than this |
+| `XLX_PANEL_INTERVAL` | `5` | Minimum seconds between edits of the panel |
+| `XLX_RESYNC_SECONDS` | `120` | Interval of the full re-subscribe (`hello`) |
+| `XLX_PING_SECONDS` | `30` | Keepalive interval |
+| `XLX_XML_WAIT_SECONDS` | `12` | Max wait for an XML rewrite before posting an event |
+| `XLX_NOTIFY_TX` | `1` | One message per finished transmission |
+| `XLX_NOTIFY_LINKS` | `1` | Messages for link changes |
+| `XLX_TG_SILENT` | `1` | Send messages without notification sound |
+
+## Example panel
+
+```
+📡 XLX300 · 11:44:42
+🟢 Em silêncio
+4 nós · 1 link
+Módulo A (3): PP5PK B (DCS), PY2DES B (DPlus), XLXBRA (link)
+Módulo B (1): XLXBRA (link)
+Módulo C (1): XLXBRA (link)
+Módulo D (3): M7XNM B (DCS), PU2OIE B (DCS), XLXBRA (link)
+
+Últimos
+11:44:28 PP5PK via PP5PK B → D
+11:44:22 PP5PK via XLXBRA (PP5PK A) → D
+```
+
+## Troubleshooting
+
+- **No data from the feed**: check that something listens on the port
+  (`ss -ulnp | grep 10001`), that `ENABLE=1` and the key is valid (32 to 256
+  characters), and that you edited the `xlxd.ini` used by the service. xlxd never answers
+  a wrong key, so silence can also mean a key mismatch.
+- **`URLError` warnings in the log**: the server could not reach `api.telegram.org`.
+  The bot retries by itself; only three consecutive failures lose an event. The error
+  reason is not logged on purpose, because the request URL contains the bot token.
+- **"módulo ?" on transmissions through a link**: the bot cannot read the XML file.
+  Check `XLX_XML_PATH` and the permissions of the file.
+
+## License
+
+[The Unlicense](LICENSE)

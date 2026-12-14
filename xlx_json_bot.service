@@ -1,0 +1,20 @@
+[Unit]
+Description=XLX JSON feed Telegram monitor
+After=network-online.target xlxd.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/xlx_json_bot.env
+ExecStart=/usr/bin/python3 /opt/xlx_json_bot/xlx_json_bot.py
+Restart=on-failure
+RestartSec=5
+# Creates /var/lib/xlx_json_bot (stores the id of the panel message)
+StateDirectory=xlx_json_bot
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
