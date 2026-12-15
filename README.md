@@ -112,6 +112,7 @@ All settings are environment variables (see `xlx_json_bot.env.example`).
 | `TG_PANEL_THREAD_ID` | | Topic of a forum group for the panel |
 | `TG_EVENTS_THREAD_ID` | | Topic of a forum group for the events |
 | `XLX_ACTIVITY_LINES` | `5` | Lines of the "Recent activity" block (`0` hides it) |
+| `XLX_USERS_DB` | `/var/lib/xlx_bot/users.db` | SQLite file with operator names (see [Operator names](#operator-names)); empty disables them |
 | `XLX_JSON_HOST` | `127.0.0.1` | Address of the JSON feed |
 | `XLX_JSON_PORT` | `10001` | Port of the JSON feed |
 | `XLX_XML_PATH` | `/var/log/xlxd.xml` | XML status file written by xlxd |
@@ -149,16 +150,55 @@ The chat id of a supergroup is `-100` followed by the number in the link
 change is not moved or deleted: the bot creates a new one in the new place, and you can delete
 the old one by hand.
 
+## Operator names
+
+The bot can show who is behind each callsign. The names come from `users_db/`, which was
+imported from [APRS_NET](https://github.com/PP5PK/APRS_NET/tree/main/certs):
+
+| File | Purpose |
+| --- | --- |
+| `users_base.csv` | Callsign list (RadioID format: `RADIO_ID,CALLSIGN,FIRST_NAME,LAST_NAME,CITY,STATE,COUNTRY`). Rows without a `RADIO_ID` are manual entries such as repeaters |
+| `create_user_db.php` | Builds the SQLite file `users.db` from the CSV |
+| `update_db.sh` | Merges the latest RadioID list into the CSV and rebuilds `users.db` |
+| `user_manager.sh` | Interactive manager for the CSV |
+
+The scripts differ from the APRS_NET originals in the folder they work in: `/var/lib/xlx_bot`
+(the default of `XLX_USERS_DB` is `/var/lib/xlx_bot/users.db`). `create_user_db.php` also adds a
+`country` column to `users.db`, and its folder can be overridden with `USERS_DB_DIR`.
+
+Setup on the server:
+
+```bash
+sudo mkdir -p /var/lib/xlx_bot
+sudo cp users_db/* /var/lib/xlx_bot/
+sudo php /var/lib/xlx_bot/create_user_db.php      # builds /var/lib/xlx_bot/users.db
+sudo /var/lib/xlx_bot/update_db.sh                # later: refresh from RadioID (needs wget and pv)
+```
+
+Names are added like this:
+
+- **Panel, on air**: `PP5PK, Daniel Kondlatsch, Mafra, SC - Brazil, on air · via PP5PK C → module D`.
+  When the gateway is another callsign, its name follows it: `via PP5MFA B, Repetidora Mafra`.
+- **Panel, stations per module**: the name comes before the callsign and entries are separated by `|`,
+  `Tiago Guizzo, M0SVU B (DCS) | Adriano de A. Goncalves, PP5AU B (DCS)`.
+- **Recent activity and the events topic**: the name follows the callsign,
+  `🎙 PP5AU, Adriano de A. Goncalves · 5 s via PP5AU B → module D`. The gateway's name is only
+  shown when it is not the speaker's own station. Link events show the node's name too.
+- **Last heard** is unchanged.
+
+Without the database (or for callsigns that are not in it) the bot prints the callsigns only.
+Names are shown as they are in the CSV, which has no accented characters.
+
 ## Example panel
 
 ```
 📡 XLX300 · 11:44:42
 🟢 Idle
 4 stations · 1 link
-Module A (3): PP5PK B (DCS), PY2DES B (DPlus), XLXBRA (link)
+Module A (3): Daniel Kondlatsch, PP5PK B (DCS) | Dorival Bueno, PY2DES B (DPlus) | XLXBRA (link)
 Module B (1): XLXBRA (link)
 Module C (1): XLXBRA (link)
-Module D (3): M7XNM B (DCS), PU2OIE B (DCS), XLXBRA (link)
+Module D (3): M7XNM B (DCS) | PU2OIE B (DCS) | XLXBRA (link)
 
 Last heard
 11:44:28 PP5PK via PP5PK B → D
@@ -166,10 +206,10 @@ Last heard
 
 Recent activity
 11:44:41 🔗 M7XNM B connected to module D (DCS)
-11:44:38 ℹ️ PY2DES B identified on module A
-11:44:33 🔀 PP5PK B moved from module D to A
-11:44:28 🎙 PP5PK · 2 s via PP5PK B → module D · DCS
-11:44:22 🎙 PP5PK · 2 s via XLXBRA (PP5PK A) → module D
+11:44:38 ℹ️ PY2DES B, Dorival Bueno, identified on module A
+11:44:33 🔀 PP5PK B, Daniel Kondlatsch, moved from module D to A
+11:44:28 🎙 PP5PK, Daniel Kondlatsch · 2 s via PP5PK B → module D · DCS
+11:44:22 🎙 PP5PK, Daniel Kondlatsch · 2 s via XLXBRA (PP5PK A) → module D
 ```
 
 ## Troubleshooting

@@ -5,3 +5,7 @@
 # Python
 __pycache__/
 *.pyc
+
+# Generated from users_base.csv by create_user_db.php
+users_db/*.db
+users_db/*.tmp

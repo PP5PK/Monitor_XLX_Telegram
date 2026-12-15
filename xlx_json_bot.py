@@ -16,6 +16,9 @@ What it posts to Telegram
     to a different chat, or to a different topic of a forum group, so the
     panel stays on screen (see TG_EVENTS_CHAT_ID and the *_THREAD_ID settings).
 
+Operator names and locations come from an optional SQLite database built from
+users_db/users_base.csv (see users_db/create_user_db.php and XLX_USERS_DB).
+
 Configuration is read from environment variables, see Config.from_env().
 Only the Python standard library is used.
 
@@ -32,14 +35,16 @@ import queue
 import re
 import signal
 import socket
+import sqlite3
 import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, List, Optional, Tuple
 
 log = logging.getLogger("xlx_json_bot")
 
@@ -111,6 +116,7 @@ class Config:
     events_thread: Optional[int]
     activity_lines: int
     state_file: str
+    users_db: str
     min_tx: float
     panel_interval: float
     resync: float
@@ -150,6 +156,8 @@ class Config:
             activity_lines=int(get("XLX_ACTIVITY_LINES", "5")),
             state_file=get("XLX_BOT_STATE",
                            "/var/lib/xlx_json_bot/state.json"),
+            # Empty value disables the name lookup
+            users_db=get("XLX_USERS_DB", "/var/lib/xlx_bot/users.db"),
             min_tx=float(get("XLX_MIN_TX_SECONDS", "1")),
             panel_interval=float(get("XLX_PANEL_INTERVAL", "5")),
             resync=float(get("XLX_RESYNC_SECONDS", "120")),
@@ -165,6 +173,101 @@ class Config:
         if not dry_run and not (cfg.token and cfg.chat_id):
             sys.exit("TG_TOKEN and TG_CHAT_ID must be set (or use --dry-run)")
         return cfg
+
+
+# --------------------------------------------------------------------------
+# Operator database
+# --------------------------------------------------------------------------
+
+class UserDb:
+    """Read-only lookup of callsign -> (name, "City, ST - Country").
+
+    The SQLite file is built by users_db/create_user_db.php. It is replaced
+    atomically when it is rebuilt, so the file is re-checked every minute and
+    reopened when it changed. A missing database is not an error: the bot just
+    runs without names. Used from the monitor thread only.
+    """
+
+    CHECK_EVERY = 60.0
+
+    def __init__(self, path: str):
+        self.path = path
+        self.conn: Optional[sqlite3.Connection] = None
+        self.stamp: Optional[tuple] = None
+        self.has_country = False
+        self.cache: Dict[str, Optional[Tuple[str, str]]] = {}
+        self.last_check = 0.0
+        self.warned = False
+        if path:
+            self._refresh(force=True)
+
+    def _refresh(self, force: bool = False) -> None:
+        now = time.monotonic()
+        if not force and now - self.last_check < self.CHECK_EVERY:
+            return
+        self.last_check = now
+        try:
+            st = os.stat(self.path)
+        except OSError:
+            if self.conn is None and not self.warned:
+                log.warning("Users database %s not found: running without "
+                            "operator names", self.path)
+                self.warned = True
+            return
+        stamp = (st.st_ino, st.st_mtime, st.st_size)
+        if stamp == self.stamp:
+            return
+        try:
+            uri = "file:{}?mode=ro".format(urllib.parse.quote(self.path))
+            conn = sqlite3.connect(uri, uri=True, check_same_thread=False)
+            cols = [r[1] for r in conn.execute("PRAGMA table_info(users)")]
+            if "callsign" not in cols or "name" not in cols:
+                raise sqlite3.DatabaseError("no users table")
+        except sqlite3.Error as exc:
+            log.warning("Cannot open users database %s: %s", self.path, exc)
+            return
+        if self.conn is not None:
+            self.conn.close()
+        self.conn = conn
+        self.stamp = stamp
+        self.has_country = "country" in cols
+        self.cache.clear()
+        self.warned = False
+        log.info("Users database loaded: %s", self.path)
+
+    def lookup(self, callsign: str) -> Optional[Tuple[str, str]]:
+        """Returns (name, location) or None. Either part can be empty."""
+        if not self.path or not callsign:
+            return None
+        self._refresh()
+        if self.conn is None:
+            return None
+        key = callsign.strip().upper()
+        if key in self.cache:
+            return self.cache[key]
+        result = self._query(key)
+        if result is None and "/" in key:
+            result = self._query(key.split("/")[0])  # PP5PK/P -> PP5PK
+        self.cache[key] = result
+        return result
+
+    def _query(self, key: str) -> Optional[Tuple[str, str]]:
+        sql = ("SELECT name, city_state{} FROM users WHERE callsign = ?"
+               .format(", country" if self.has_country else ""))
+        try:
+            row = self.conn.execute(sql, (key,)).fetchone()
+        except sqlite3.Error as exc:
+            log.warning("Users database query failed: %s", exc)
+            return None
+        if not row:
+            return None
+        name = " ".join((row[0] or "").split())
+        place = (row[1] or "").strip(" ,")
+        country = (row[2] or "").strip() if self.has_country else ""
+        location = " - ".join(p for p in (place, country) if p)
+        if not name and not location:
+            return None
+        return name, location
 
 
 # --------------------------------------------------------------------------
@@ -376,6 +479,7 @@ class Monitor:
     def __init__(self, cfg: Config, sink):
         self.cfg = cfg
         self.sink = sink
+        self.users = UserDb(cfg.users_db)
         self.stop = False
         self.sock: Optional[socket.socket] = None
 
@@ -699,44 +803,77 @@ class Monitor:
             return "via {} ({})".format(peer, via)
         return "via " + via
 
+    def name_of(self, callsign: str) -> str:
+        if callsign in self.xml_peers:
+            return ""
+        found = self.users.lookup(callsign)
+        return found[0] if found else ""
+
+    def location_of(self, callsign: str) -> str:
+        found = self.users.lookup(callsign)
+        return found[1] if found else ""
+
+    def name_suffix(self, callsign: str) -> str:
+        """', Daniel Kondlatsch' or '' when the operator is unknown."""
+        name = self.name_of(callsign)
+        return ", " + name if name else ""
+
     def tx_route(self, tx: Tx) -> str:
-        text = self.route(tx.node, tx.node_module, tx.peer)
+        # The gateway's name is only added when it is not the speaker's own
+        # station, otherwise the same person would be listed twice.
+        gateway = "{} {}".format(tx.node, tx.node_module).strip() or "?"
+        if tx.node and tx.node != tx.callsign:
+            gateway += self.name_suffix(tx.node)
+        text = "via {} ({})".format(tx.peer, gateway) if tx.peer \
+            else "via " + gateway
         text += " \u2192 module {}".format(tx.module or "?")
         if tx.proto:
             text += " \u00b7 " + tx.proto
         return text
 
     def render_tx(self, tx: Tx) -> str:
-        return "\U0001F399 <b>{}</b> \u00b7 {:.0f} s\n{}".format(
-            esc(tx.callsign), tx.duration, esc(self.tx_route(tx)))
+        return "\U0001F399 <b>{}</b>{} \u00b7 {:.0f} s\n{}".format(
+            esc(tx.callsign), esc(self.name_suffix(tx.callsign)),
+            tx.duration, esc(self.tx_route(tx)))
 
     def render_link(self, kind: str, d: dict) -> str:
-        label = esc(self.node_label(d["callsign"], d["module"]))
+        # '<b>M0SVU B</b>, Tiago Guizzo,' - the name sits right after the node
+        who = "<b>{}</b>".format(
+            esc(self.node_label(d["callsign"], d["module"])))
+        name = self.name_of(d["callsign"])
+        if name:
+            who += ", {},".format(esc(name))
         if kind == "connect":
             proto = self.protocol_of(d["callsign"], d["module"])
             proto_txt = " ({})".format(esc(proto)) if proto else ""
             if d["linked"]:
-                return "\U0001F517 <b>{}</b> connected to module <b>{}</b>{}".format(
-                    label, esc(d["linked"]), proto_txt)
-            return ("\U0001F517 <b>{}</b> connected{} \u00b7 "
-                    "module not defined yet".format(label, proto_txt))
+                return "\U0001F517 {} connected to module <b>{}</b>{}".format(
+                    who, esc(d["linked"]), proto_txt)
+            return ("\U0001F517 {} connected{} \u00b7 "
+                    "module not defined yet".format(who, proto_txt))
         if kind == "moved":
-            return ("\U0001F500 <b>{}</b> moved from module {} to "
-                    "<b>{}</b>".format(label, esc(d["from"] or "?"),
+            return ("\U0001F500 {} moved from module {} to "
+                    "<b>{}</b>".format(who, esc(d["from"] or "?"),
                                        esc(d["to"] or "?")))
         if kind == "learned":
-            return ("\u2139\ufe0f <b>{}</b> identified on module "
-                    "<b>{}</b>".format(label, esc(d["linked"])))
+            return ("\u2139\ufe0f {} identified on module "
+                    "<b>{}</b>".format(who, esc(d["linked"])))
         # disconnect
         where = " from module {}".format(esc(d["linked"])) if d["linked"] else ""
-        return "\u274C <b>{}</b> disconnected{}".format(label, where)
+        return "\u274C {} disconnected{}".format(who, where)
 
     def render_panel_body(self, compact: bool = False) -> str:
         lines: List[str] = []
         if self.active:
             for tx in self.active.values():
-                lines.append("\U0001F534 <b>{}</b> on air \u00b7 {}".format(
-                    esc(tx.callsign), esc(self.tx_route(tx))))
+                # 'CALL, Name, City, ST - Country, on air · via ...'
+                who = "<b>{}</b>".format(esc(tx.callsign))
+                extra = [p for p in (self.name_of(tx.callsign),
+                                     self.location_of(tx.callsign)) if p]
+                if extra:
+                    who += ", " + esc(", ".join(extra)) + ","
+                lines.append("\U0001F534 {} on air \u00b7 {}".format(
+                    who, esc(self.tx_route(tx))))
         else:
             lines.append("\U0001F7E2 Idle")
         peers = {n["callsign"] for n in self.nodes
@@ -767,9 +904,13 @@ class Monitor:
                 proto = self.protocol_of(n["callsign"], n["module"])
                 if proto and n["callsign"] not in self.xml_peers:
                     text += " ({})".format(proto)
-                labels.append(esc(text))
+                # Sorted by callsign; the operator's name comes first
+                labels.append((text, "{}{}".format(
+                    self.name_of(n["callsign"]) + ", "
+                    if self.name_of(n["callsign"]) else "", text)))
             lines.append("<b>{}</b> ({}): {}".format(
-                esc(title), len(members), ", ".join(sorted(labels))))
+                esc(title), len(members),
+                esc(" | ".join(shown for _, shown in sorted(labels)))))
 
         lines.append("")
         lines.append("<b>Last heard</b>")
