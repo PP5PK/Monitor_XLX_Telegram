@@ -155,7 +155,7 @@ class Config:
             events_thread=opt_int("TG_EVENTS_THREAD_ID"),
             activity_lines=int(get("XLX_ACTIVITY_LINES", "5")),
             state_file=get("XLX_BOT_STATE",
-                           "/var/lib/xlx_json_bot/state.json"),
+                           "/var/lib/xlx_bot/state.json"),
             # Empty value disables the name lookup
             users_db=get("XLX_USERS_DB", "/var/lib/xlx_bot/users.db"),
             min_tx=float(get("XLX_MIN_TX_SECONDS", "1")),

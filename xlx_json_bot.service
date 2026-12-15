@@ -9,8 +9,8 @@ EnvironmentFile=/etc/xlx_json_bot.env
 ExecStart=/usr/bin/python3 /opt/xlx_json_bot/xlx_json_bot.py
 Restart=on-failure
 RestartSec=5
-# Creates /var/lib/xlx_json_bot (stores the id of the panel message)
-StateDirectory=xlx_json_bot
+# Creates /var/lib/xlx_bot (panel message id, operator database) and keeps it writable
+StateDirectory=xlx_bot
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true

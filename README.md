@@ -116,7 +116,7 @@ All settings are environment variables (see `xlx_json_bot.env.example`).
 | `XLX_JSON_HOST` | `127.0.0.1` | Address of the JSON feed |
 | `XLX_JSON_PORT` | `10001` | Port of the JSON feed |
 | `XLX_XML_PATH` | `/var/log/xlxd.xml` | XML status file written by xlxd |
-| `XLX_BOT_STATE` | `/var/lib/xlx_json_bot/state.json` | Stores the id of the panel message |
+| `XLX_BOT_STATE` | `/var/lib/xlx_bot/state.json` | Stores the id of the panel message |
 | `XLX_MIN_TX_SECONDS` | `1` | Ignore transmissions shorter than this |
 | `XLX_PANEL_INTERVAL` | `5` | Minimum seconds between edits of the panel |
 | `XLX_RESYNC_SECONDS` | `120` | Interval of the full re-subscribe (`hello`) |
