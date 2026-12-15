@@ -177,14 +177,19 @@ sudo /var/lib/xlx_bot/update_db.sh                # later: refresh from RadioID 
 
 Names are added like this:
 
-- **Panel, on air**: `PP5PK, Daniel Kondlatsch, Mafra, SC - Brazil, on air · via PP5PK C → module D`.
+- **Panel, on air**: `PP5PK, Daniel, Mafra, SC - Brazil, on air · via PP5PK C → module D`.
   When the gateway is another callsign, its name follows it: `via PP5MFA B, Repetidora Mafra`.
 - **Panel, stations per module**: the name comes before the callsign and entries are separated by `|`,
-  `Tiago Guizzo, M0SVU B (DCS) | Adriano de A. Goncalves, PP5AU B (DCS)`.
+  `Tiago, M0SVU B (DCS) | Adriano, PP5AU B (DCS)`.
 - **Recent activity and the events topic**: the name follows the callsign,
-  `🎙 PP5AU, Adriano de A. Goncalves · 5 s via PP5AU B → module D`. The gateway's name is only
+  `🎙 PP5AU, Adriano · 5 s via PP5AU B → module D`. The gateway's name is only
   shown when it is not the speaker's own station. Link events show the node's name too.
 - **Last heard** is unchanged.
+
+The name stored in `users.db` is the `FIRST_NAME` column of the CSV only. Repeaters, clubs and
+other entities keep `FIRST_NAME` + `LAST_NAME` (`Repetidora Mafra`); they are recognised by a
+keyword in `FIRST_NAME` (see `displayName()` in `create_user_db.php`). Rebuild the database after
+changing the CSV or that rule.
 
 Without the database (or for callsigns that are not in it) the bot prints the callsigns only.
 Names are shown as they are in the CSV, which has no accented characters.
@@ -195,7 +200,7 @@ Names are shown as they are in the CSV, which has no accented characters.
 📡 XLX300 · 11:44:42
 🟢 Idle
 4 stations · 1 link
-Module A (3): Daniel Kondlatsch, PP5PK B (DCS) | Dorival Bueno, PY2DES B (DPlus) | XLXBRA (link)
+Module A (3): Daniel, PP5PK B (DCS) | Dorival, PY2DES B (DPlus) | XLXBRA (link)
 Module B (1): XLXBRA (link)
 Module C (1): XLXBRA (link)
 Module D (3): M7XNM B (DCS) | PU2OIE B (DCS) | XLXBRA (link)
@@ -206,10 +211,10 @@ Last heard
 
 Recent activity
 11:44:41 🔗 M7XNM B connected to module D (DCS)
-11:44:38 ℹ️ PY2DES B, Dorival Bueno, identified on module A
-11:44:33 🔀 PP5PK B, Daniel Kondlatsch, moved from module D to A
-11:44:28 🎙 PP5PK, Daniel Kondlatsch · 2 s via PP5PK B → module D · DCS
-11:44:22 🎙 PP5PK, Daniel Kondlatsch · 2 s via XLXBRA (PP5PK A) → module D
+11:44:38 ℹ️ PY2DES B, Dorival, identified on module A
+11:44:33 🔀 PP5PK B, Daniel, moved from module D to A
+11:44:28 🎙 PP5PK, Daniel · 2 s via PP5PK B → module D · DCS
+11:44:22 🎙 PP5PK, Daniel · 2 s via XLXBRA (PP5PK A) → module D
 ```
 
 ## Troubleshooting

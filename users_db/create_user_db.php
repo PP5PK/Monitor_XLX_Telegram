@@ -66,6 +66,34 @@ $estadosBrasil = [
     'Tocantins' => 'TO'
 ];
 
+// Name stored in the database.
+// People: the FIRST_NAME column only (it already holds all given names).
+// Repeaters, clubs and other entities keep FIRST_NAME + LAST_NAME, because
+// the last name carries part of the name ("Repetidora" + "Mafra"). An entity
+// is recognised by one of these words in FIRST_NAME.
+function displayName($first, $last) {
+    static $entityRegex = null;
+    if ($entityRegex === null) {
+        $words = [
+            'repetidora', 'repetidor', 'repeater', 'gateway', 'reflector',
+            'dmr', 'dstar', 'd-star', 'network', 'net', 'rede',
+            'club', 'clube', 'clubs', 'radio', 'radioclube', 'amateur',
+            'association', 'associacao', 'society', 'sociedade',
+            'grupo', 'group', 'liga', 'league', 'ares', 'races', 'arc',
+            'emcomm', 'emergency', 'defesa', 'civil', 'fire', 'police',
+            'scout', 'scouts', 'escoteiros', 'school', 'escola',
+            'university', 'universidade', 'station', 'estacao', 'ministry',
+        ];
+        $entityRegex = '/(?<![\p{L}\p{N}])(' . implode('|', array_map('preg_quote', $words)) . ')(?![\p{L}\p{N}])/iu';
+    }
+    $first = trim(preg_replace('/\s+/', ' ', $first));
+    $last  = trim(preg_replace('/\s+/', ' ', $last));
+    if ($first === '') return $last;
+    if ($last === '' || strcasecmp($first, $last) === 0) return $first;
+    if (preg_match($entityRegex, $first)) return $first . ' ' . $last;
+    return $first;
+}
+
 // Begin a transaction to speed up inserts
 $db->exec('BEGIN TRANSACTION');
 
@@ -88,7 +116,7 @@ $startTime = microtime(true);
 while (($row = fgetcsv($handle)) !== false) {
     if (count($row) < 7) continue; // Skip malformed rows
     $callsign = strtoupper(trim($row[1])); // Callsign (index 1)
-    $fullName = trim($row[2] . ' ' . $row[3]); // fname + surname
+    $fullName = displayName($row[2], $row[3]); // see displayName()
     $cidade = trim($row[4]); // city (index 4)
     $estado = trim($row[5]); // state (index 5)
     $country = trim($row[6]); // country (index 6)
