@@ -27,6 +27,7 @@ of sending it to Telegram.
 """
 
 import argparse
+import fnmatch
 import html
 import json
 import logging
@@ -117,6 +118,7 @@ class Config:
     activity_lines: int
     state_file: str
     users_db: str
+    ignore: List[str]
     min_tx: float
     panel_interval: float
     resync: float
@@ -156,6 +158,9 @@ class Config:
             activity_lines=int(get("XLX_ACTIVITY_LINES", "5")),
             state_file=get("XLX_BOT_STATE",
                            "/var/lib/xlx_bot/state.json"),
+            # Callsigns whose activity is not reported (automatic pingers)
+            ignore=[w.upper() for w in
+                    re.split(r"[\s,;]+", get("XLX_IGNORE_CALLSIGNS")) if w],
             # Empty value disables the name lookup
             users_db=get("XLX_USERS_DB", "/var/lib/xlx_bot/users.db"),
             min_tx=float(get("XLX_MIN_TX_SECONDS", "1")),
@@ -480,6 +485,7 @@ class Monitor:
         self.cfg = cfg
         self.sink = sink
         self.users = UserDb(cfg.users_db)
+        self.ignored_seen: set = set()
         self.stop = False
         self.sock: Optional[socket.socket] = None
 
@@ -546,6 +552,19 @@ class Monitor:
             self.tick()
         self.send_cmd("bye")
 
+    # ---- ignore list ----------------------------------------------------
+
+    def is_ignored(self, callsign: str) -> bool:
+        """True for callsigns listed in XLX_IGNORE_CALLSIGNS (wildcards ok)."""
+        call = callsign.strip().upper()
+        if not call or not self.cfg.ignore:
+            return False
+        hit = any(fnmatch.fnmatchcase(call, pat) for pat in self.cfg.ignore)
+        if hit and call not in self.ignored_seen:
+            self.ignored_seen.add(call)
+            log.info("Ignoring activity of %s (XLX_IGNORE_CALLSIGNS)", call)
+        return hit
+
     # ---- feed packets ---------------------------------------------------
 
     def handle_datagram(self, data: bytes) -> None:
@@ -588,6 +607,8 @@ class Monitor:
         self.stations = stations
 
     def on_onair(self, callsign: str) -> None:
+        if self.is_ignored(callsign):
+            return
         st = next((s for s in self.stations if s["callsign"] == callsign),
                   None)
         now_wall = time.time()
@@ -619,7 +640,9 @@ class Monitor:
                 "linkedto": str(n.get("linkedto", "")).strip(),
             })
         self.nodes = nodes
-        new = {(n["callsign"], n["module"], n["linkedto"]) for n in nodes}
+        # Ignored nodes stay in the lists but never generate link events
+        new = {(n["callsign"], n["module"], n["linkedto"]) for n in nodes
+               if not self.is_ignored(n["callsign"])}
         old = self.node_keys
         self.node_keys = new
         if old is None:

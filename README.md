@@ -113,6 +113,7 @@ All settings are environment variables (see `xlx_json_bot.env.example`).
 | `TG_EVENTS_THREAD_ID` | | Topic of a forum group for the events |
 | `XLX_ACTIVITY_LINES` | `5` | Lines of the "Recent activity" block (`0` hides it) |
 | `XLX_USERS_DB` | `/var/lib/xlx_bot/users.db` | SQLite file with operator names (see [Operator names](#operator-names)); empty disables them |
+| `XLX_IGNORE_CALLSIGNS` | | Callsigns whose transmissions and link changes are not reported (comma or space separated, `*` and `?` wildcards), e.g. `W0CHP` for an automatic pinger |
 | `XLX_JSON_HOST` | `127.0.0.1` | Address of the JSON feed |
 | `XLX_JSON_PORT` | `10001` | Port of the JSON feed |
 | `XLX_XML_PATH` | `/var/log/xlxd.xml` | XML status file written by xlxd |
