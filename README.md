@@ -73,13 +73,19 @@ text, so do not expose them on an untrusted network.
 
 ### 2. Install the bot
 
+Clone the repository straight into `/opt` (needs `git`):
+
 ```bash
-mkdir -p /opt/xlx_json_bot
-cp xlx_json_bot.py /opt/xlx_json_bot/
-cp xlx_json_bot.env.example /etc/xlx_json_bot.env
+cd /opt
+git clone https://github.com/PP5PK/Monitor_XLX_Telegram.git xlx_json_bot
+cp /opt/xlx_json_bot/xlx_json_bot.env.example /etc/xlx_json_bot.env
 chmod 600 /etc/xlx_json_bot.env
 # edit /etc/xlx_json_bot.env: XLX_JSON_KEY, TG_TOKEN, TG_CHAT_ID
 ```
+
+The service runs `/opt/xlx_json_bot/xlx_json_bot.py` from the clone, so updating is a `git pull`
+(see [Updating](#updating)). The configuration lives in `/etc/xlx_json_bot.env`, outside the
+clone, so a pull never touches it.
 
 ### 3. Try it without Telegram
 
@@ -93,11 +99,30 @@ It prints the panel and the events to the console instead of sending them.
 ### 4. Run it as a service
 
 ```bash
-cp xlx_json_bot.service /etc/systemd/system/
+cp /opt/xlx_json_bot/xlx_json_bot.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable --now xlx_json_bot
 journalctl -u xlx_json_bot -f
 ```
+
+## Updating
+
+```bash
+cd /opt/xlx_json_bot
+git pull
+systemctl restart xlx_json_bot
+```
+
+If `xlx_json_bot.service` changed in the update, copy it again and reload systemd before the
+restart:
+
+```bash
+cp /opt/xlx_json_bot/xlx_json_bot.service /etc/systemd/system/
+systemctl daemon-reload
+```
+
+New settings are documented in `xlx_json_bot.env.example`; add the ones you want to
+`/etc/xlx_json_bot.env`.
 
 ## Configuration
 
@@ -171,7 +196,7 @@ Setup on the server:
 
 ```bash
 sudo mkdir -p /var/lib/xlx_bot
-sudo cp users_db/* /var/lib/xlx_bot/
+sudo cp /opt/xlx_json_bot/users_db/* /var/lib/xlx_bot/
 sudo php /var/lib/xlx_bot/create_user_db.php      # builds /var/lib/xlx_bot/users.db
 sudo /var/lib/xlx_bot/update_db.sh                # later: refresh from RadioID (needs wget and pv)
 ```
