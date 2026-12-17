@@ -63,6 +63,11 @@ PROTO_SUFFIX = {"DPLS": "DPlus", "DXTR": "DExtra"}
 
 TG_MAX_CHARS = 3900
 
+QRZ_URL = "https://www.qrz.com/db/"
+# Amateur callsign shape: prefix, a digit, suffix ending in a letter, and an
+# optional /P style tail. It keeps names such as XLXBRA or XLX300 unlinked.
+CALLSIGN_RE = re.compile(r"[A-Z0-9]{1,3}[0-9][A-Z0-9]*[A-Z](?:/[A-Z0-9]{1,4})?")
+
 
 # --------------------------------------------------------------------------
 # Helpers
@@ -70,6 +75,11 @@ TG_MAX_CHARS = 3900
 
 def esc(value) -> str:
     return html.escape(str(value), quote=False)
+
+
+def plain_len(text: str) -> int:
+    """Length Telegram counts: the text without the HTML tags."""
+    return len(html.unescape(re.sub(r"<[^>]+>", "", text)))
 
 
 def plural(n: int, singular: str, plural_form: str) -> str:
@@ -127,6 +137,7 @@ class Config:
     notify_tx: bool
     notify_links: bool
     silent: bool
+    qrz_links: bool
     dry_run: bool
 
     @staticmethod
@@ -171,6 +182,7 @@ class Config:
             notify_tx=flag("XLX_NOTIFY_TX", True),
             notify_links=flag("XLX_NOTIFY_LINKS", True),
             silent=flag("XLX_TG_SILENT", True),
+            qrz_links=flag("XLX_QRZ_LINKS", True),
             dry_run=dry_run,
         )
         if not cfg.key:
@@ -819,11 +831,27 @@ class Monitor:
             return self.xml_peers[callsign].get("proto")
         return self.xml_nodes.get((callsign, module), {}).get("proto")
 
-    @staticmethod
-    def route(node, nmod, peer=None) -> str:
-        via = "{} {}".format(node, nmod).strip() or "?"
+    def cs(self, callsign: str) -> str:
+        """Callsign as HTML, linked to its QRZ.com page when it is a person's
+        or a station's callsign (not a link/peer name) and links are on."""
+        text = esc(callsign)
+        if (not self.cfg.qrz_links or callsign in self.xml_peers
+                or not CALLSIGN_RE.fullmatch(callsign.upper())):
+            return text
+        base = callsign.upper().split("/")[0]  # PP5PK/P -> page of PP5PK
+        return '<a href="{}{}">{}</a>'.format(
+            QRZ_URL, urllib.parse.quote(base, safe=""), text)
+
+    def node_html(self, node: str, nmod: str) -> str:
+        """'PP5PK B' with the callsign linked ('?' when unknown)."""
+        if not node:
+            return esc(nmod) or "?"
+        return self.cs(node) + (" " + esc(nmod) if nmod else "")
+
+    def route(self, node, nmod, peer=None) -> str:
+        via = self.node_html(node, nmod)
         if peer:
-            return "via {} ({})".format(peer, via)
+            return "via {} ({})".format(esc(peer), via)
         return "via " + via
 
     def name_of(self, callsign: str) -> str:
@@ -844,25 +872,29 @@ class Monitor:
     def tx_route(self, tx: Tx) -> str:
         # The gateway's name is only added when it is not the speaker's own
         # station, otherwise the same person would be listed twice.
-        gateway = "{} {}".format(tx.node, tx.node_module).strip() or "?"
+        gateway = self.node_html(tx.node, tx.node_module)
         if tx.node and tx.node != tx.callsign:
-            gateway += self.name_suffix(tx.node)
-        text = "via {} ({})".format(tx.peer, gateway) if tx.peer \
+            gateway += esc(self.name_suffix(tx.node))
+        text = "via {} ({})".format(esc(tx.peer), gateway) if tx.peer \
             else "via " + gateway
-        text += " \u2192 module {}".format(tx.module or "?")
+        text += " \u2192 module {}".format(esc(tx.module or "?"))
         if tx.proto:
-            text += " \u00b7 " + tx.proto
+            text += " \u00b7 " + esc(tx.proto)
         return text
 
     def render_tx(self, tx: Tx) -> str:
         return "\U0001F399 <b>{}</b>{} \u00b7 {:.0f} s\n{}".format(
-            esc(tx.callsign), esc(self.name_suffix(tx.callsign)),
-            tx.duration, esc(self.tx_route(tx)))
+            self.cs(tx.callsign), esc(self.name_suffix(tx.callsign)),
+            tx.duration, self.tx_route(tx))
 
     def render_link(self, kind: str, d: dict) -> str:
         # '<b>M0SVU B</b>, Tiago Guizzo,' - the name sits right after the node
-        who = "<b>{}</b>".format(
-            esc(self.node_label(d["callsign"], d["module"])))
+        if d["callsign"] in self.xml_peers:
+            who = "<b>{}</b>".format(
+                esc(self.node_label(d["callsign"], d["module"])))
+        else:
+            who = "<b>{}</b>".format(
+                self.node_html(d["callsign"], d["module"]))
         name = self.name_of(d["callsign"])
         if name:
             who += ", {},".format(esc(name))
@@ -890,13 +922,13 @@ class Monitor:
         if self.active:
             for tx in self.active.values():
                 # 'CALL, Name, City, ST - Country, on air · via ...'
-                who = "<b>{}</b>".format(esc(tx.callsign))
+                who = "<b>{}</b>".format(self.cs(tx.callsign))
                 extra = [p for p in (self.name_of(tx.callsign),
                                      self.location_of(tx.callsign)) if p]
                 if extra:
                     who += ", " + esc(", ".join(extra)) + ","
                 lines.append("\U0001F534 {} on air \u00b7 {}".format(
-                    who, esc(self.tx_route(tx))))
+                    who, self.tx_route(tx)))
         else:
             lines.append("\U0001F7E2 Idle")
         peers = {n["callsign"] for n in self.nodes
@@ -924,32 +956,36 @@ class Monitor:
             labels = []
             for n in members:
                 text = self.node_label(n["callsign"], n["module"])
+                if n["callsign"] in self.xml_peers:
+                    shown = esc(text)
+                else:
+                    shown = self.node_html(n["callsign"], n["module"])
                 proto = self.protocol_of(n["callsign"], n["module"])
                 if proto and n["callsign"] not in self.xml_peers:
-                    text += " ({})".format(proto)
+                    shown += " ({})".format(esc(proto))
                 # Sorted by callsign; the operator's name comes first
-                labels.append((text, "{}{}".format(
-                    self.name_of(n["callsign"]) + ", "
-                    if self.name_of(n["callsign"]) else "", text)))
+                name = self.name_of(n["callsign"])
+                labels.append((text, (esc(name) + ", " if name else "")
+                               + shown))
             lines.append("<b>{}</b> ({}): {}".format(
                 esc(title), len(members),
-                esc(" | ".join(shown for _, shown in sorted(labels)))))
+                " | ".join(shown for _, shown in sorted(labels))))
 
         lines.append("")
         lines.append("<b>Last heard</b>")
         if self.xml_stations:
             for s in self.xml_stations[:5]:
                 lines.append("{} {} {} \u2192 {}".format(
-                    short_time(s["time"]), esc(s["callsign"]),
-                    esc(self.route(s["node"], s["node_module"],
-                                   s["peer"] if s["peer"] != self.reflector
-                                   else None)),
+                    short_time(s["time"]), self.cs(s["callsign"]),
+                    self.route(s["node"], s["node_module"],
+                               s["peer"] if s["peer"] != self.reflector
+                               else None),
                     esc(s["module"] or "?")))
         else:
             for s in self.stations[:5]:
                 lines.append("{} {} {}".format(
-                    short_time(s["time"]), esc(s["callsign"]),
-                    esc(self.route(s["node"], s["module"]))))
+                    short_time(s["time"]), self.cs(s["callsign"]),
+                    self.route(s["node"], s["module"])))
 
         if self.activity:
             lines.append("")
@@ -964,10 +1000,11 @@ class Monitor:
         if self.node_keys is None:
             return
         body = self.render_panel_body()
-        if len(body) > TG_MAX_CHARS:
+        if plain_len(body) > TG_MAX_CHARS:
+            body = self.render_panel_body(compact=True)
             # Cut at a line end so an HTML tag is never split in half
-            body = self.render_panel_body(compact=True)[:TG_MAX_CHARS]
-            body = body.rsplit("\n", 1)[0]
+            while plain_len(body) > TG_MAX_CHARS and "\n" in body:
+                body = body.rsplit("\n", 1)[0]
         if body != self.last_body:
             self.last_body = body
             header = "<b>\U0001F4E1 {}</b> \u00b7 {}".format(

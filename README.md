@@ -139,6 +139,7 @@ All settings are environment variables (see `xlx_json_bot.env.example`).
 | `XLX_ACTIVITY_LINES` | `5` | Lines of the "Recent activity" block (`0` hides it) |
 | `XLX_USERS_DB` | `/var/lib/xlx_bot/users.db` | SQLite file with operator names (see [Operator names](#operator-names)); empty disables them |
 | `XLX_IGNORE_CALLSIGNS` | | Callsigns whose transmissions and link changes are not reported (comma or space separated, `*` and `?` wildcards), e.g. `W0CHP` for an automatic pinger |
+| `XLX_QRZ_LINKS` | `1` | Turn callsigns into links to their [QRZ.com](https://www.qrz.com) page; `0` for plain text |
 | `XLX_JSON_HOST` | `127.0.0.1` | Address of the JSON feed |
 | `XLX_JSON_PORT` | `10001` | Port of the JSON feed |
 | `XLX_XML_PATH` | `/var/log/xlxd.xml` | XML status file written by xlxd |
@@ -211,6 +212,9 @@ Names are added like this:
   `🎙 PP5AU, Adriano · 5 s via PP5AU B → module D`. The gateway's name is only
   shown when it is not the speaker's own station. Link events show the node's name too.
 - **Last heard** is unchanged.
+
+Callsigns are links to the operator's QRZ.com page everywhere (panel, recent activity and event
+messages). Link names such as `XLXBRA` are left as plain text. Set `XLX_QRZ_LINKS=0` to turn the links off.
 
 The name stored in `users.db` is the `FIRST_NAME` column of the CSV only. Repeaters, clubs and
 other entities keep `FIRST_NAME` + `LAST_NAME` (`Repetidora Mafra`); they are recognised by a
