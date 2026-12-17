@@ -842,14 +842,17 @@ class Monitor:
         return '<a href="{}{}">{}</a>'.format(
             QRZ_URL, urllib.parse.quote(base, safe=""), text)
 
-    def node_html(self, node: str, nmod: str) -> str:
+    def node_html(self, node: str, nmod: str, link: bool = True) -> str:
         """'PP5PK B' with the callsign linked ('?' when unknown)."""
         if not node:
             return esc(nmod) or "?"
-        return self.cs(node) + (" " + esc(nmod) if nmod else "")
+        call = self.cs(node) if link else esc(node)
+        return call + (" " + esc(nmod) if nmod else "")
 
-    def route(self, node, nmod, peer=None) -> str:
-        via = self.node_html(node, nmod)
+    def route(self, node, nmod, peer=None, speaker="") -> str:
+        # When the gateway is the speaker's own station only the speaker's
+        # callsign is a link
+        via = self.node_html(node, nmod, link=node != speaker)
         if peer:
             return "via {} ({})".format(esc(peer), via)
         return "via " + via
@@ -872,7 +875,8 @@ class Monitor:
     def tx_route(self, tx: Tx) -> str:
         # The gateway's name is only added when it is not the speaker's own
         # station, otherwise the same person would be listed twice.
-        gateway = self.node_html(tx.node, tx.node_module)
+        gateway = self.node_html(tx.node, tx.node_module,
+                                 link=tx.node != tx.callsign)
         if tx.node and tx.node != tx.callsign:
             gateway += esc(self.name_suffix(tx.node))
         text = "via {} ({})".format(esc(tx.peer), gateway) if tx.peer \
@@ -979,13 +983,14 @@ class Monitor:
                     short_time(s["time"]), self.cs(s["callsign"]),
                     self.route(s["node"], s["node_module"],
                                s["peer"] if s["peer"] != self.reflector
-                               else None),
+                               else None, speaker=s["callsign"]),
                     esc(s["module"] or "?")))
         else:
             for s in self.stations[:5]:
                 lines.append("{} {} {}".format(
                     short_time(s["time"]), self.cs(s["callsign"]),
-                    self.route(s["node"], s["module"])))
+                    self.route(s["node"], s["module"],
+                               speaker=s["callsign"])))
 
         if self.activity:
             lines.append("")
