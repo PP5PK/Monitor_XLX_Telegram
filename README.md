@@ -1,4 +1,4 @@
-# Monitor_XLX_Telegram
+# XLX_dashboard_bot
 
 Dashboard for an XLX reflector using a Telegram bot.
 
@@ -77,7 +77,7 @@ Clone the repository straight into `/opt` (needs `git`):
 
 ```bash
 cd /opt
-git clone https://github.com/PP5PK/Monitor_XLX_Telegram.git xlx_json_bot
+git clone https://github.com/PP5PK/XLX_dashboard_bot.git xlx_json_bot
 cp /opt/xlx_json_bot/xlx_json_bot.env.example /etc/xlx_json_bot.env
 chmod 600 /etc/xlx_json_bot.env
 # edit /etc/xlx_json_bot.env: XLX_JSON_KEY, TG_TOKEN, TG_CHAT_ID
