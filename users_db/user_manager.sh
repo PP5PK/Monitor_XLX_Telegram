@@ -1,8 +1,8 @@
 #!/bin/bash
 # =============================================================================
-# PKTNET operator database manager
-# Manages the RadioID CSV (certs/users_base.csv) used to resolve operator names
-# for certificates, and can rebuild the SQLite users.db from it.
+# XLX dashboard bot operator database manager
+# Manages the RadioID CSV (users_base.csv) used to resolve operator names,
+# and can rebuild the SQLite users.db from it.
 #
 # Input wildcards available in entry fields:
 #   X  → cancels the current operation and returns to the previous menu
@@ -729,7 +729,7 @@ main_menu() {
             # terminal session.
     while true; do
         setup_width
-        local title="PKTNET USER DATABASE"
+        local title="XLX USER DATABASE"
         local tlen=${#title}
         local bar; bar=$(printf '%*s' "$BANNER_IN" '' | sed 's/ /═/g')
         local lpad=$(( (BANNER_IN - tlen) / 2 ))

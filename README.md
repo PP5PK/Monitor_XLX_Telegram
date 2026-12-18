@@ -5,13 +5,18 @@ Dashboard for an XLX reflector using a Telegram bot.
 A small daemon that reads the live JSON feed of [xlxd](https://github.com/LX3JL/xlxd) 2.7.2+
 and posts the reflector activity to a Telegram chat:
 
-- **Live panel**: one message, edited in place, with the reflector state, the nodes
-  connected to each module (with their protocol), the last heard stations and a
-  "Recent activity" log of the latest transmissions and link changes.
+- **Live panel**: one message, edited in place, with the reflector state, who is on air
+  (with name and location), the nodes connected to each module (with their protocol), the
+  last heard stations and a "Recent activity" log of the latest transmissions and link changes.
 - **One message per transmission**: callsign, duration, the node or link it came
   through, the reflector module and the protocol.
 - **Link changes**: connections, disconnections, module changes and DPlus nodes whose
   module becomes known.
+- **Operator names**: names and locations from a RadioID-based database
+  (see [Operator names](#operator-names)).
+- **QRZ.com links**: every callsign links to the operator's QRZ.com page.
+- **Ignore list**: automatic nodes that connect and disconnect all the time (pingers) can be
+  silenced (`XLX_IGNORE_CALLSIGNS`).
 
 The transmission and link messages can be sent to another chat, or to another topic of a
 forum group, so the panel is not pushed out of sight
@@ -49,7 +54,9 @@ Details worth knowing:
 ## Requirements
 
 - xlxd 2.7.2 or newer with the JSON feed enabled
-- Python 3.8+
+- Python 3.8+ (the `sqlite3` module of the standard library is used for the operator names)
+- Optional, only to build and refresh the operator database: `php-cli` with the SQLite
+  extension, `wget` and `pv`
 - A Telegram bot token ([@BotFather](https://t.me/BotFather)) and the id of the chat,
   group or channel where it will post
 
@@ -90,8 +97,7 @@ clone, so a pull never touches it.
 ### 3. Try it without Telegram
 
 ```bash
-set -a; . /etc/xlx_dashboard_bot.env; set +a
-python3 /opt/xlx_dashboard_bot/xlx_dashboard_bot.py --dry-run
+bash -c 'set -a; . /etc/xlx_dashboard_bot.env; set +a; python3 /opt/xlx_dashboard_bot/xlx_dashboard_bot.py --dry-run'
 ```
 
 It prints the panel and the events to the console instead of sending them.
@@ -124,6 +130,15 @@ systemctl daemon-reload
 New settings are documented in `xlx_dashboard_bot.env.example`; add the ones you want to
 `/etc/xlx_dashboard_bot.env`.
 
+The operator database files in `/var/lib/xlx_dashboard_bot` are copies and a `git pull` does not
+touch them. When an update changes `users_db/create_user_db.php`, copy it again and rebuild the
+database (see [Operator names](#operator-names)):
+
+```bash
+sudo cp /opt/xlx_dashboard_bot/users_db/create_user_db.php /var/lib/xlx_dashboard_bot/
+sudo php /var/lib/xlx_dashboard_bot/create_user_db.php
+```
+
 ## Configuration
 
 All settings are environment variables (see `xlx_dashboard_bot.env.example`).
@@ -134,11 +149,11 @@ All settings are environment variables (see `xlx_dashboard_bot.env.example`).
 | `TG_TOKEN` | | **Required.** Bot token |
 | `TG_CHAT_ID` | | **Required.** Chat, group or channel id where the panel is posted |
 | `TG_EVENTS_CHAT_ID` | `TG_CHAT_ID` | Chat for the transmission and link messages |
-| `TG_PANEL_THREAD_ID` | | Topic of a forum group for the panel |
+| `TG_PANEL_THREAD_ID` | | Topic of a forum group for the panel (empty or `1` for the General topic) |
 | `TG_EVENTS_THREAD_ID` | | Topic of a forum group for the events |
 | `XLX_ACTIVITY_LINES` | `5` | Lines of the "Recent activity" block (`0` hides it) |
-| `XLX_USERS_DB` | `/var/lib/xlx_dashboard_bot/users.db` | SQLite file with operator names (see [Operator names](#operator-names)); empty disables them |
-| `XLX_IGNORE_CALLSIGNS` | | Callsigns whose transmissions and link changes are not reported (comma or space separated, `*` and `?` wildcards), e.g. `W0CHP` for an automatic pinger |
+| `XLX_USERS_DB` | `/var/lib/xlx_dashboard_bot/users.db` | SQLite file with operator names (see [Operator names](#operator-names)); empty disables them. Reloaded automatically when the file is rebuilt |
+| `XLX_IGNORE_CALLSIGNS` | | Callsigns whose transmissions and link changes are not reported (comma or space separated, `*` and `?` wildcards), e.g. `W0CHP` for an automatic pinger. They still appear in the panel's station list while connected |
 | `XLX_QRZ_LINKS` | `1` | Turn callsigns into links to their [QRZ.com](https://www.qrz.com) page; `0` for plain text |
 | `XLX_JSON_HOST` | `127.0.0.1` | Address of the JSON feed |
 | `XLX_JSON_PORT` | `10001` | Port of the JSON feed |
@@ -166,11 +181,13 @@ to its id. The panel stays alone in the first one.
 
 1. In the group, open the group info, tap Edit and turn on **Topics**.
 2. Create two topics, for example "Panel" and "Activity". Make the bot an admin of the group.
-3. Get the id of each topic: long-press the topic (or a message in it), choose *Copy Link*
-   and look at the link, `https://t.me/c/1234567890/5`. The last number is the topic id
-   (the *General* topic is always `1`).
+3. Get the id of each topic: long-press the topic itself, choose *Copy Link* and look at the
+   link, `https://t.me/c/1234567890/5`. The last number is the topic id. If you copy the link of
+   a message inside the topic instead, it has three numbers (`.../1234567890/5/17`) and the
+   topic id is the middle one. The *General* topic is `1`.
 4. Set the same `TG_CHAT_ID` for both, `TG_PANEL_THREAD_ID` and `TG_EVENTS_THREAD_ID` to
-   the two topic ids, and restart the service.
+   the two topic ids, and restart the service. For the General topic leave the id empty or
+   use `1`: the bot then leaves the topic out of the request, as Telegram requires.
 
 The chat id of a supergroup is `-100` followed by the number in the link
 (`1234567890` becomes `-1001234567890`). The panel message that was already posted before the
@@ -211,18 +228,30 @@ Names are added like this:
 - **Recent activity and the events topic**: the name follows the callsign,
   `🎙 PP5AU, Adriano · 5 s via PP5AU B → module D`. The gateway's name is only
   shown when it is not the speaker's own station. Link events show the node's name too.
-- **Last heard** is unchanged.
+- **Last heard** shows no names.
 
 Callsigns are links to the operator's QRZ.com page everywhere (panel, recent activity and event
-messages). Link names such as `XLXBRA` are left as plain text. Set `XLX_QRZ_LINKS=0` to turn the links off.
+messages). When the gateway is the speaker's own station only the speaker's callsign is a link
+(`PP5AU, Adriano · 5 s via PP5AU B`); when it is another callsign both are
+(`PP5PK, Daniel · 18 s via PP5MFA B, Repetidora Mafra`). Link names such as `XLXBRA` are left as
+plain text. Set `XLX_QRZ_LINKS=0` to turn the links off.
 
 The name stored in `users.db` is the `FIRST_NAME` column of the CSV only. Repeaters, clubs and
 other entities keep `FIRST_NAME` + `LAST_NAME` (`Repetidora Mafra`); they are recognised by a
 keyword in `FIRST_NAME` (see `displayName()` in `create_user_db.php`). Rebuild the database after
 changing the CSV or that rule.
 
-Without the database (or for callsigns that are not in it) the bot prints the callsigns only.
-Names are shown as they are in the CSV, which has no accented characters.
+Without the database (or for callsigns that are not in it) the bot shows the callsigns only; a
+missing file is reported once in the log. Names are shown as they are in the CSV, which has no
+accented characters.
+
+## Ignoring automatic nodes
+
+Some callsigns belong to automatic processes that connect and disconnect all the time to test
+that the reflector is alive. List them in `XLX_IGNORE_CALLSIGNS` (comma or space separated, `*` and
+`?` wildcards work, for example `W0CHP, PY9*`). Their transmissions and link changes are not
+posted and never appear in "Recent activity". The nodes are still listed in the panel while they
+are connected. Restart the service after changing the list.
 
 ## Example panel
 
@@ -247,6 +276,14 @@ Recent activity
 11:44:22 🎙 PP5PK, Daniel · 2 s via XLXBRA (PP5PK A) → module D
 ```
 
+While someone is transmitting, the `🟢 Idle` line becomes:
+
+```
+🔴 PP5PK, Daniel, Mafra, SC - Brazil, on air · via PP5MFA B, Repetidora Mafra → module D · DCS
+```
+
+In Telegram every callsign in these messages is a QRZ.com link.
+
 ## Troubleshooting
 
 - **No data from the feed**: check that something listens on the port
@@ -256,6 +293,12 @@ Recent activity
 - **`URLError` warnings in the log**: the server could not reach `api.telegram.org`.
   The bot retries by itself; only three consecutive failures lose an event. The error
   reason is not logged on purpose, because the request URL contains the bot token.
+- **`message thread not found` in the log**: the topic id in `TG_PANEL_THREAD_ID` or
+  `TG_EVENTS_THREAD_ID` is wrong. The log line names the chat and the topic that failed. Check the
+  id as described in [Keeping the panel on screen](#keeping-the-panel-on-screen).
+- **No names in the messages**: check that `XLX_USERS_DB` points to an existing `users.db` (the log
+  says "Users database loaded" at startup, or warns that it was not found) and that the
+  callsign is in it: `sqlite3 /var/lib/xlx_dashboard_bot/users.db "select * from users where callsign='PP5PK'"`.
 - **"module ?" on transmissions through a link**: the bot cannot read the XML file.
   Check `XLX_XML_PATH` and the permissions of the file.
 

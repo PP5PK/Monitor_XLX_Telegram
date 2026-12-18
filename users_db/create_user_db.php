@@ -1,8 +1,8 @@
 <?php
 
 // Path to CSV and SQLite database.
-// The folder defaults to the one used by APRS_NET and can be overridden with
-// the USERS_DB_DIR environment variable (e.g. to build the database here).
+// The folder defaults to the one used by this bot and can be overridden with
+// the USERS_DB_DIR environment variable.
 $dir     = getenv('USERS_DB_DIR') ?: '/var/lib/xlx_dashboard_bot';
 $csvFile = $dir . '/users_base.csv';
 $dbFile  = $dir . '/users.db';
