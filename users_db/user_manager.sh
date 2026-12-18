@@ -12,8 +12,8 @@
 # --------------------------------------------
 # CONFIGURATION — adjust paths if necessary
 # --------------------------------------------
-DB_FILE="/var/lib/xlx_bot/users_base.csv"
-CREATE_DB_PHP="/var/lib/xlx_bot/create_user_db.php"
+DB_FILE="/var/lib/xlx_dashboard_bot/users_base.csv"
+CREATE_DB_PHP="/var/lib/xlx_dashboard_bot/create_user_db.php"
 
 ESCAPE="X"
 CLEAR="-"

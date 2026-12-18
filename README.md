@@ -77,21 +77,21 @@ Clone the repository straight into `/opt` (needs `git`):
 
 ```bash
 cd /opt
-git clone https://github.com/PP5PK/XLX_dashboard_bot.git xlx_json_bot
-cp /opt/xlx_json_bot/xlx_json_bot.env.example /etc/xlx_json_bot.env
-chmod 600 /etc/xlx_json_bot.env
-# edit /etc/xlx_json_bot.env: XLX_JSON_KEY, TG_TOKEN, TG_CHAT_ID
+git clone https://github.com/PP5PK/XLX_dashboard_bot.git xlx_dashboard_bot
+cp /opt/xlx_dashboard_bot/xlx_dashboard_bot.env.example /etc/xlx_dashboard_bot.env
+chmod 600 /etc/xlx_dashboard_bot.env
+# edit /etc/xlx_dashboard_bot.env: XLX_JSON_KEY, TG_TOKEN, TG_CHAT_ID
 ```
 
-The service runs `/opt/xlx_json_bot/xlx_json_bot.py` from the clone, so updating is a `git pull`
-(see [Updating](#updating)). The configuration lives in `/etc/xlx_json_bot.env`, outside the
+The service runs `/opt/xlx_dashboard_bot/xlx_dashboard_bot.py` from the clone, so updating is a `git pull`
+(see [Updating](#updating)). The configuration lives in `/etc/xlx_dashboard_bot.env`, outside the
 clone, so a pull never touches it.
 
 ### 3. Try it without Telegram
 
 ```bash
-set -a; . /etc/xlx_json_bot.env; set +a
-python3 /opt/xlx_json_bot/xlx_json_bot.py --dry-run
+set -a; . /etc/xlx_dashboard_bot.env; set +a
+python3 /opt/xlx_dashboard_bot/xlx_dashboard_bot.py --dry-run
 ```
 
 It prints the panel and the events to the console instead of sending them.
@@ -99,34 +99,34 @@ It prints the panel and the events to the console instead of sending them.
 ### 4. Run it as a service
 
 ```bash
-cp /opt/xlx_json_bot/xlx_json_bot.service /etc/systemd/system/
+cp /opt/xlx_dashboard_bot/xlx_dashboard_bot.service /etc/systemd/system/
 systemctl daemon-reload
-systemctl enable --now xlx_json_bot
-journalctl -u xlx_json_bot -f
+systemctl enable --now xlx_dashboard_bot
+journalctl -u xlx_dashboard_bot -f
 ```
 
 ## Updating
 
 ```bash
-cd /opt/xlx_json_bot
+cd /opt/xlx_dashboard_bot
 git pull
-systemctl restart xlx_json_bot
+systemctl restart xlx_dashboard_bot
 ```
 
-If `xlx_json_bot.service` changed in the update, copy it again and reload systemd before the
+If `xlx_dashboard_bot.service` changed in the update, copy it again and reload systemd before the
 restart:
 
 ```bash
-cp /opt/xlx_json_bot/xlx_json_bot.service /etc/systemd/system/
+cp /opt/xlx_dashboard_bot/xlx_dashboard_bot.service /etc/systemd/system/
 systemctl daemon-reload
 ```
 
-New settings are documented in `xlx_json_bot.env.example`; add the ones you want to
-`/etc/xlx_json_bot.env`.
+New settings are documented in `xlx_dashboard_bot.env.example`; add the ones you want to
+`/etc/xlx_dashboard_bot.env`.
 
 ## Configuration
 
-All settings are environment variables (see `xlx_json_bot.env.example`).
+All settings are environment variables (see `xlx_dashboard_bot.env.example`).
 
 | Variable | Default | Description |
 | --- | --- | --- |
@@ -137,13 +137,13 @@ All settings are environment variables (see `xlx_json_bot.env.example`).
 | `TG_PANEL_THREAD_ID` | | Topic of a forum group for the panel |
 | `TG_EVENTS_THREAD_ID` | | Topic of a forum group for the events |
 | `XLX_ACTIVITY_LINES` | `5` | Lines of the "Recent activity" block (`0` hides it) |
-| `XLX_USERS_DB` | `/var/lib/xlx_bot/users.db` | SQLite file with operator names (see [Operator names](#operator-names)); empty disables them |
+| `XLX_USERS_DB` | `/var/lib/xlx_dashboard_bot/users.db` | SQLite file with operator names (see [Operator names](#operator-names)); empty disables them |
 | `XLX_IGNORE_CALLSIGNS` | | Callsigns whose transmissions and link changes are not reported (comma or space separated, `*` and `?` wildcards), e.g. `W0CHP` for an automatic pinger |
 | `XLX_QRZ_LINKS` | `1` | Turn callsigns into links to their [QRZ.com](https://www.qrz.com) page; `0` for plain text |
 | `XLX_JSON_HOST` | `127.0.0.1` | Address of the JSON feed |
 | `XLX_JSON_PORT` | `10001` | Port of the JSON feed |
 | `XLX_XML_PATH` | `/var/log/xlxd.xml` | XML status file written by xlxd |
-| `XLX_BOT_STATE` | `/var/lib/xlx_bot/state.json` | Stores the id of the panel message |
+| `XLX_BOT_STATE` | `/var/lib/xlx_dashboard_bot/state.json` | Stores the id of the panel message |
 | `XLX_MIN_TX_SECONDS` | `1` | Ignore transmissions shorter than this |
 | `XLX_PANEL_INTERVAL` | `5` | Minimum seconds between edits of the panel |
 | `XLX_RESYNC_SECONDS` | `120` | Interval of the full re-subscribe (`hello`) |
@@ -189,17 +189,17 @@ imported from [APRS_NET](https://github.com/PP5PK/APRS_NET/tree/main/certs):
 | `update_db.sh` | Merges the latest RadioID list into the CSV and rebuilds `users.db` |
 | `user_manager.sh` | Interactive manager for the CSV |
 
-The scripts differ from the APRS_NET originals in the folder they work in: `/var/lib/xlx_bot`
-(the default of `XLX_USERS_DB` is `/var/lib/xlx_bot/users.db`). `create_user_db.php` also adds a
+The scripts differ from the APRS_NET originals in the folder they work in: `/var/lib/xlx_dashboard_bot`
+(the default of `XLX_USERS_DB` is `/var/lib/xlx_dashboard_bot/users.db`). `create_user_db.php` also adds a
 `country` column to `users.db`, and its folder can be overridden with `USERS_DB_DIR`.
 
 Setup on the server:
 
 ```bash
-sudo mkdir -p /var/lib/xlx_bot
-sudo cp /opt/xlx_json_bot/users_db/* /var/lib/xlx_bot/
-sudo php /var/lib/xlx_bot/create_user_db.php      # builds /var/lib/xlx_bot/users.db
-sudo /var/lib/xlx_bot/update_db.sh                # later: refresh from RadioID (needs wget and pv)
+sudo mkdir -p /var/lib/xlx_dashboard_bot
+sudo cp /opt/xlx_dashboard_bot/users_db/* /var/lib/xlx_dashboard_bot/
+sudo php /var/lib/xlx_dashboard_bot/create_user_db.php      # builds /var/lib/xlx_dashboard_bot/users.db
+sudo /var/lib/xlx_dashboard_bot/update_db.sh                # later: refresh from RadioID (needs wget and pv)
 ```
 
 Names are added like this:

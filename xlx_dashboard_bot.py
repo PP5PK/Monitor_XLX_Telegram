@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-xlx_json_bot.py - Real-time Telegram monitor for an XLXd 2.7.2+ reflector.
+xlx_dashboard_bot.py - Real-time Telegram monitor for an XLXd 2.7.2+ reflector.
 
 Data sources
   * UDP JSON feed (xlxd.ini [JSON] section): live events (on-air / off-air)
@@ -22,7 +22,7 @@ users_db/users_base.csv (see users_db/create_user_db.php and XLX_USERS_DB).
 Configuration is read from environment variables, see Config.from_env().
 Only the Python standard library is used.
 
-Run `xlx_json_bot.py --dry-run` to print everything to the console instead
+Run `xlx_dashboard_bot.py --dry-run` to print everything to the console instead
 of sending it to Telegram.
 """
 
@@ -47,7 +47,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Dict, List, Optional, Tuple
 
-log = logging.getLogger("xlx_json_bot")
+log = logging.getLogger("xlx_dashboard_bot")
 
 MONTHS = {
     m: i for i, m in enumerate(
@@ -168,12 +168,12 @@ class Config:
             events_thread=opt_int("TG_EVENTS_THREAD_ID"),
             activity_lines=int(get("XLX_ACTIVITY_LINES", "5")),
             state_file=get("XLX_BOT_STATE",
-                           "/var/lib/xlx_bot/state.json"),
+                           "/var/lib/xlx_dashboard_bot/state.json"),
             # Callsigns whose activity is not reported (automatic pingers)
             ignore=[w.upper() for w in
                     re.split(r"[\s,;]+", get("XLX_IGNORE_CALLSIGNS")) if w],
             # Empty value disables the name lookup
-            users_db=get("XLX_USERS_DB", "/var/lib/xlx_bot/users.db"),
+            users_db=get("XLX_USERS_DB", "/var/lib/xlx_dashboard_bot/users.db"),
             min_tx=float(get("XLX_MIN_TX_SECONDS", "1")),
             panel_interval=float(get("XLX_PANEL_INTERVAL", "5")),
             resync=float(get("XLX_RESYNC_SECONDS", "120")),

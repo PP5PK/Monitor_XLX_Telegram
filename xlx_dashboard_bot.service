@@ -5,12 +5,12 @@ Wants=network-online.target
 
 [Service]
 Type=simple
-EnvironmentFile=/etc/xlx_json_bot.env
-ExecStart=/usr/bin/python3 /opt/xlx_json_bot/xlx_json_bot.py
+EnvironmentFile=/etc/xlx_dashboard_bot.env
+ExecStart=/usr/bin/python3 /opt/xlx_dashboard_bot/xlx_dashboard_bot.py
 Restart=on-failure
 RestartSec=5
-# Creates /var/lib/xlx_bot (panel message id, operator database) and keeps it writable
-StateDirectory=xlx_bot
+# Creates /var/lib/xlx_dashboard_bot (panel message id, operator database) and keeps it writable
+StateDirectory=xlx_dashboard_bot
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
